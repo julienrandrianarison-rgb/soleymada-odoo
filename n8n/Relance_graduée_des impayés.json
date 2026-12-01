@@ -2,27 +2,16 @@
   "name": "Relance_graduée_des impayés",
   "nodes": [
     {
-      "parameters": {},
-      "type": "n8n-nodes-base.manualTrigger",
-      "typeVersion": 1,
-      "position": [
-        -1840,
-        -64
-      ],
-      "id": "1b42ce70-0c1b-4d01-8580-15f8eee3853d",
-      "name": "When clicking ‘Execute workflow’"
-    },
-    {
       "parameters": {
         "jsCode": "// ============================================================================\n// N8N CODE NODE : CALCUL DES JOURS DE RETARD ET DU NIVEAU DE RELANCE (ODOO)\n// ============================================================================\n\nconst items = $input.all();\nconst now = new Date();\nconst todayUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());\nconst MS_PER_DAY = 1000 * 60 * 60 * 24;\n\n// Extrait l'id ou le nom d'un champ relationnel Odoo ([id, \"Nom\"] ou id direct)\nconst relId = (v) => (Array.isArray(v) ? v[0] : v ?? null);\nconst relName = (v) => (Array.isArray(v) ? v[1] : null);\n\nconst results = [];\n\nfor (const item of items) {\n  const data = item.json || {};\n  const dueDateRaw = data.invoice_date_due;\n\n  // Ignore les factures sans date d'échéance exploitable\n  if (!dueDateRaw) continue;\n\n  const parsedDue = new Date(dueDateRaw);\n  if (Number.isNaN(parsedDue.getTime())) continue;\n\n  const dueUtcMidnight = Date.UTC(\n    parsedDue.getUTCFullYear(),\n    parsedDue.getUTCMonth(),\n    parsedDue.getUTCDate()\n  );\n\n  // Jours de retard\n  const daysOverdue = Math.floor((todayUtcMidnight - dueUtcMidnight) / MS_PER_DAY);\n\n  // Pas encore en retard\n  if (daysOverdue < 1) continue;\n\n  // Dernier niveau de relance enregistré dans Odoo (0 si jamais relancé ou champ absent)\n  const lastReminderLevel = Number(data.soley_last_reminder_level || 0);\n\n  // Client et commercial\n  const partnerId = relId(data.partner_id);\n  const partnerName = relName(data.partner_id) || data.invoice_partner_display_name || data.name_partner || 'Client';\n  const salesperson = data.user_id ?? data.invoice_user_id;   // user_id vient du partenaire (si fusionné)\n  const salespersonId = relId(salesperson);\n  const salespersonName = relName(salesperson);\n\n  // Uniquement les champs utiles à l'exercice (au lieu de ...data)\n  const base = {\n    invoice_id: data.id,\n    invoice_number: data.name,\n    invoice_origin: data.invoice_origin ?? null,\n    invoice_date: data.invoice_date ?? null,\n    invoice_date_due: data.invoice_date_due,\n    amount_total: data.amount_total,\n    amount_residual: data.amount_residual,\n    currency: relName(data.currency_id) ?? data.currency_id ?? null,\n    payment_state: data.payment_state,\n    partner_id: partnerId,\n    partner_name: partnerName,\n    partner_email: data.email ?? null,     // présent si fusionné avec res.partner\n    partner_phone: data.phone ?? null,     // présent si fusionné avec res.partner\n    salesperson_id: salespersonId,\n    salesperson_name: salespersonName,\n    days_overdue: daysOverdue,\n  };\n\n  // Impayés > 365 jours -> recouvrement manuel (pas de relance auto)\n  if (daysOverdue > 365) {\n    results.push({\n      json: {\n        ...base,\n        last_reminder_level: lastReminderLevel,\n        reminder_level: null,\n        reminder_label: 'RECOUVREMENT_MANUEL',\n        routing_action: 'MANUAL_RECOVERY',\n        should_send_reminder: false,\n      },\n    });\n    continue;\n  }\n\n  // Niveau cible selon les seuils\n  let targetLevel = 0;\n  let reminderLabel = '';\n\n  if (daysOverdue >= 30) {\n    targetLevel = 4;\n    reminderLabel = 'ESCALADE_J30';\n  } else if (daysOverdue >= 15) {\n    targetLevel = 3;\n    reminderLabel = 'MISE_EN_DEMEURE_DOUCE_J15';\n  } else if (daysOverdue >= 7) {\n    targetLevel = 2;\n    reminderLabel = 'RELANCE_J7';\n  } else if (daysOverdue >= 1) {\n    targetLevel = 1;\n    reminderLabel = 'RAPPEL_COURTOIS_J1';\n  }\n\n  // Ignorer si ce niveau (ou un niveau supérieur) a déjà été envoyé\n  if (targetLevel <= lastReminderLevel) continue;\n\n  results.push({\n    json: {\n      ...base,\n      last_reminder_level: lastReminderLevel,\n      reminder_level: targetLevel,\n      reminder_label: reminderLabel,\n      routing_action: `LEVEL_${targetLevel}`,\n      should_send_reminder: true,\n    },\n  });\n}\n\nreturn results;"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        -1280,
-        -64
+        -1040,
+        -512
       ],
-      "id": "215d800f-aa8a-460b-9f5d-be640c9d1ec1",
+      "id": "1e490c02-ed30-4550-aecc-c3e83ba840d6",
       "name": "Code in JavaScript"
     },
     {
@@ -56,14 +45,14 @@
       "type": "n8n-nodes-base.odoo",
       "typeVersion": 2,
       "position": [
-        -1552,
-        -64
+        -1376,
+        -384
       ],
-      "id": "329c8b51-31b7-4284-8e6d-0115e086430e",
+      "id": "e988d022-ca88-43e8-9f04-6281d0103f69",
       "name": "Facture Impayé",
       "credentials": {
         "odooApi": {
-          "id": "rRKCyXtZA0x5VxmI",
+          "id": "2JAGqkx2yyLKS0NL",
           "name": "Odoo account"
         }
       }
@@ -91,14 +80,14 @@
       "type": "n8n-nodes-base.odoo",
       "typeVersion": 2,
       "position": [
-        -1024,
-        -64
+        -704,
+        -528
       ],
-      "id": "e1e9bcd2-1818-4ca5-84ab-f75fa1599516",
+      "id": "821d3a7b-d7d8-4e4c-b010-4ba672c3cde5",
       "name": "Get Contact",
       "credentials": {
         "odooApi": {
-          "id": "rRKCyXtZA0x5VxmI",
+          "id": "2JAGqkx2yyLKS0NL",
           "name": "Odoo account"
         }
       }
@@ -210,10 +199,10 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        -816,
-        -64
+        -448,
+        -528
       ],
-      "id": "0ca18b08-9121-4ff1-ae53-ff0ae492304f",
+      "id": "e8cfc345-861a-4f36-b4b4-7253f9b51766",
       "name": "Edit Fields"
     },
     {
@@ -337,10 +326,10 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        -624,
-        -336
+        -144,
+        -592
       ],
-      "id": "ed241ed9-079b-4dd5-a3a9-14e8e4c7b254",
+      "id": "e7f5e181-4c2f-4eaf-9335-501a66b71e32",
       "name": "Switch"
     },
     {
@@ -354,102 +343,110 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        -320,
-        -368
+        48,
+        -512
       ],
-      "id": "be4328d8-1621-4a3a-9b6d-0b8a4d7235a7",
+      "id": "c639349a-d01c-46b7-bbf0-48dd3caf215c",
       "name": "Email - LEVEL 0",
       "webhookId": "031fd508-fd62-4b3b-9943-d1702d609739",
       "credentials": {
         "smtp": {
-          "id": "dqNDkoehJ02t2Qt6",
+          "id": "72hjZkV6oVyxQ0Gc",
           "name": "SMTP account"
         }
       }
     },
     {
       "parameters": {
+        "fromEmail": "contact@kyneticsolutions.ovh",
+        "toEmail": "Une facture a atteint le niveau de relance 1",
         "html": "=Bonjour,\n\nUne facture a atteint le niveau de relance 1 (retard >= 30 jours) :\n- Client : {{ $('Edit Fields').item.json.partner_id }}\n- Facture : {{ $('Edit Fields').item.json.invoice_number }}\n- Retard : {{ $('Edit Fields').item.json.days_overdue }} jours\n- Montant restant dû : {{ $('Edit Fields').item.json.amount_residual }}\n- Commercial assigné : \n\nUne activité de suivi a été créée dans Odoo pour le commercial.",
         "options": {}
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        -320,
-        -208
+        224,
+        -512
       ],
-      "id": "f6681a0b-fff0-4159-bae5-3ab07d1e003f",
+      "id": "372777bb-0036-4a0b-9ccc-fa09aead2cdf",
       "name": "Email - LEVEL 1",
       "webhookId": "031fd508-fd62-4b3b-9943-d1702d609739",
       "credentials": {
         "smtp": {
-          "id": "dqNDkoehJ02t2Qt6",
+          "id": "72hjZkV6oVyxQ0Gc",
           "name": "SMTP account"
         }
       }
     },
     {
       "parameters": {
+        "fromEmail": "contact@kyneticsolutions.ovh",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Une facture a atteint le niveau de relance 2",
         "html": "=Bonjour,\n\nUne facture a atteint le niveau de relance 2 (retard >= 30 jours) :\n- Client : {{ $('Edit Fields').item.json.partner_id }}\n- Facture : {{ $('Edit Fields').item.json.invoice_number }}\n- Retard : {{ $('Edit Fields').item.json.days_overdue }} jours\n- Montant restant dû : {{ $('Edit Fields').item.json.amount_residual }}\n- Commercial assigné : \n\nUne activité de suivi a été créée dans Odoo pour le commercial.",
         "options": {}
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        -320,
-        -48
+        48,
+        -368
       ],
-      "id": "7cbe2d9b-b6f4-4b81-a358-315f295822ad",
+      "id": "87f049b0-fdf1-4680-b13a-98149746b126",
       "name": "Email  - LEVEL 2",
       "webhookId": "031fd508-fd62-4b3b-9943-d1702d609739",
       "credentials": {
         "smtp": {
-          "id": "dqNDkoehJ02t2Qt6",
+          "id": "72hjZkV6oVyxQ0Gc",
           "name": "SMTP account"
         }
       }
     },
     {
       "parameters": {
+        "fromEmail": "contact@kyneticsolutions.ovh",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Une facture a atteint le niveau de relance 1",
         "html": "=Bonjour,\n\nUne facture a atteint le niveau de relance 3 (retard >= 30 jours) :\n- Client : {{ $('Edit Fields').item.json.partner_id }}\n- Facture : {{ $('Edit Fields').item.json.invoice_number }}\n- Retard : {{ $('Edit Fields').item.json.days_overdue }} jours\n- Montant restant dû : {{ $('Edit Fields').item.json.amount_residual }}\n- Commercial assigné : \n\nUne activité de suivi a été créée dans Odoo pour le commercial.",
         "options": {}
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        -320,
-        112
+        240,
+        -368
       ],
-      "id": "6cc64df5-0965-4192-ad8f-62252653974f",
+      "id": "02b71133-067a-4a5d-89be-153562cffeb8",
       "name": "Email  - LEVEL 3",
       "webhookId": "031fd508-fd62-4b3b-9943-d1702d609739",
       "credentials": {
         "smtp": {
-          "id": "dqNDkoehJ02t2Qt6",
+          "id": "72hjZkV6oVyxQ0Gc",
           "name": "SMTP account"
         }
       }
     },
     {
       "parameters": {
-        "fromEmail": "=contact@kyneticsolutions.ovh",
-        "toEmail": "={{ $json.email }}",
-        "subject": "Relance",
-        "html": "=Bonjour,\n\nUne facture a atteint le niveau de relance 4 (retard >= 30 jours) :\n- Client : {{ $('Edit Fields').item.json.partner_id }}\n- Facture : {{ $('Edit Fields').item.json.invoice_number }}\n- Retard : {{ $('Edit Fields').item.json.days_overdue }} jours\n- Montant restant dû : {{ $('Edit Fields').item.json.amount_residual }}\n- Commercial assigné : \n\nUne activité de suivi a été créée dans Odoo pour le commercial.",
+        "fromEmail": "=kynetic Solutions <contact@kyneticsolutions.ovh>",
+        "toEmail": "=jayul2010@gmail.com",
+        "subject": "=Relance Facture - Niveau 4 -  {{ $json.name }} - {{ $json.invoice_number }}",
+        "html": "=<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n</head>\n<body style=\"margin: 0; padding: 0; background-color: #f4f6f9; font-family: Arial, Helvetica, sans-serif; color: #333333;\">\n  <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color: #f4f6f9; padding: 30px 15px;\">\n    <tr>\n      <td align=\"center\">\n        <!-- Conteneur principal -->\n        <table width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;\">\n          \n          <!-- En-tête d'alerte -->\n          <tr>\n            <td style=\"background-color: #dc2626; padding: 20px 30px; color: #ffffff;\">\n              <span style=\"display: inline-block; background-color: rgba(255,255,255,0.2); padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px;\">\n                Alerte Recouvrement\n              </span>\n              <h1 style=\"margin: 8px 0 0 0; font-size: 20px; font-weight: bold;\">\n                Relance Niveau 4 — Retard ≥ 30 jours\n              </h1>\n            </td>\n          </tr>\n\n          <!-- Corps du message -->\n          <tr>\n            <td style=\"padding: 30px;\">\n              <p style=\"margin: 0 0 15px 0; font-size: 15px; line-height: 1.5;\">\n                Bonjour,\n              </p>\n              <p style=\"margin: 0 0 22px 0; font-size: 15px; line-height: 1.5; color: #475569;\">\n                Une facture client a atteint le <strong>niveau de relance 4</strong> (retard supérieur ou égal à 30 jours) et nécessite une attention particulière :\n              </p>\n\n              <!-- Tableau des détails -->\n              <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 24px;\">\n                <tr>\n                  <td style=\"padding: 12px 16px; border-bottom: 1px solid #e2e8f0; width: 42%; font-size: 14px; color: #64748b; font-weight: bold;\">\n                    Client\n                  </td>\n                  <td style=\"padding: 12px 16px; border-bottom: 1px solid #e2e8f0; font-size: 14px; color: #0f172a; font-weight: bold;\">\n                    {{ $('Edit Fields').item.json.partner_id }} - {{ $json.name }}\n                  </td>\n                </tr>\n                <tr>\n                  <td style=\"padding: 12px 16px; border-bottom: 1px solid #e2e8f0; font-size: 14px; color: #64748b; font-weight: bold;\">\n                    Facture\n                  </td>\n                  <td style=\"padding: 12px 16px; border-bottom: 1px solid #e2e8f0; font-size: 14px; color: #0f172a;\">\n                    {{ $('Edit Fields').item.json.invoice_number }}\n                  </td>\n                </tr>\n                <tr>\n                  <td style=\"padding: 12px 16px; border-bottom: 1px solid #e2e8f0; font-size: 14px; color: #64748b; font-weight: bold;\">\n                    Retard\n                  </td>\n                  <td style=\"padding: 12px 16px; border-bottom: 1px solid #e2e8f0; font-size: 14px; color: #dc2626; font-weight: bold;\">\n                    {{ $('Edit Fields').item.json.days_overdue }} jours\n                  </td>\n                </tr>\n                <tr>\n                  <td style=\"padding: 12px 16px; border-bottom: 1px solid #e2e8f0; font-size: 14px; color: #64748b; font-weight: bold;\">\n                    Montant restant dû\n                  </td>\n                  <td style=\"padding: 12px 16px; border-bottom: 1px solid #e2e8f0; font-size: 15px; color: #0f172a; font-weight: bold;\">\n                    {{ $('Edit Fields').item.json.amount_residual }}\n                  </td>\n                </tr>\n                <tr>\n                  <td style=\"padding: 12px 16px; font-size: 14px; color: #64748b; font-weight: bold;\">\n                    Commercial assigné\n                  </td>\n                  <td style=\"padding: 12px 16px; font-size: 14px; color: #0f172a;\">\n                    {{ $json.salesperson_name }}\n                  </td>\n                </tr>\n              </table>\n\n              <!-- Encart d'action Odoo -->\n              <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color: #eff6ff; border-left: 4px solid #2563eb; border-radius: 4px;\">\n                <tr>\n                  <td style=\"padding: 14px 16px; font-size: 14px; color: #1e40af; line-height: 1.5;\">\n                    <strong>Suivi automatique :</strong> Une activité de suivi a été créée dans <strong>Odoo</strong> pour le commercial assigné.\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Pied de page -->\n          <tr>\n            <td style=\"background-color: #f8fafc; padding: 16px 30px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;\">\n              Notification automatique — Kynetic Solutions\n            </td>\n          </tr>\n\n        </table>\n      </td>\n    </tr>\n  </table>\n</body>\n</html>",
         "options": {}
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        -320,
-        272
+        160,
+        -240
       ],
-      "id": "eac22214-509b-4959-a995-f0fbdcb3ae36",
+      "id": "6e96d3e4-e6b7-4aea-936b-0eea8054762d",
       "name": "Email  - LEVEL 4",
       "webhookId": "031fd508-fd62-4b3b-9943-d1702d609739",
       "credentials": {
         "smtp": {
-          "id": "dqNDkoehJ02t2Qt6",
+          "id": "72hjZkV6oVyxQ0Gc",
           "name": "SMTP account"
         }
       }
@@ -466,10 +463,10 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        -640,
-        32
+        -208,
+        -304
       ],
-      "id": "06ae6593-19d5-4374-a0de-7a821287a400",
+      "id": "a66fccde-68e0-4a45-995e-d7c47db32fbc",
       "name": "HTTP Request"
     },
     {
@@ -484,10 +481,10 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        -592,
-        224
+        -112,
+        -32
       ],
-      "id": "08f7d851-dd96-4b9c-aeff-2b9fc8c44225",
+      "id": "18145ba5-51a8-4965-964d-7a54177aa960",
       "name": "HTTP Request1"
     },
     {
@@ -517,10 +514,10 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        -704,
-        384
+        -336,
+        80
       ],
-      "id": "4d76e7ab-61f5-47f0-a0a1-c7d08d8d3b05",
+      "id": "5e8502a9-0694-49e0-a1bc-860f5248cae8",
       "name": "If"
     },
     {
@@ -535,10 +532,10 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        -320,
-        496
+        128,
+        -32
       ],
-      "id": "0f6a21de-a441-43b5-ac25-daaa9a271438",
+      "id": "66d88915-21e5-4bce-aac4-9f5f76063910",
       "name": "HTTP Request2"
     },
     {
@@ -546,11 +543,138 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        -576,
-        512
+        -96,
+        128
       ],
-      "id": "4876503c-6b23-4c7e-b153-075ad1c2bb0a",
+      "id": "0aec3250-435c-43ae-a735-7c910c07304e",
       "name": "No Operation, do nothing"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {}
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -1712,
+        -384
+      ],
+      "id": "4fd599c5-cc4a-48c9-a23c-def3477efd87",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "content": "## Lancement du programme — Tous les jours à minuit\n\nCe nœud déclenche automatiquement l'exécution du workflow **chaque jour à 00:00**.\n\n* **Fréquence** : Quotidienne (`Every Day`)\n* **Heure d'exécution** : `00:00` (Minuit)\n* **Fuseau horaire** : Vérifier le fuseau configuré dans les paramètres du nœud / de l'instance n8n (ex. `Indian/Antananarivo` ou `Europe/Paris`)\n\n---\n **Attention :** Assurez-vous que le workflow est **actif (`Active`)** pour que la planification s'exécute automatiquement chaque nuit.",
+        "height": 576,
+        "width": 288
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1792,
+        -832
+      ],
+      "id": "17336d1c-b0de-4fd8-b32f-1f9889e213e2",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "##  Récupération des factures clients impayées (Odoo)\n\nCe nœud interroge le modèle `account.move` d'Odoo pour extraire uniquement les factures éligibles à une relance selon les critères suivants :\n\n* **Type de pièce (`move_type` = `out_invoice`)** : Filtre uniquement les factures clients (exclut les avoirs et factures fournisseurs).\n* **Statut de paiement (`payment_state` = `not_paid`)** : Cible uniquement les factures non réglées.\n* **État comptable (`state` = `posted`)** : Ne récupère que les factures validées et comptabilisées (exclut les brouillons et factures annulées).\n\n---\n **Note :** Les paiements partiels (`partial`) ne sont pas inclus avec ce filtre strict.",
+        "height": 592,
+        "width": 304,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1472,
+        -832
+      ],
+      "id": "28b8bf45-b5dd-429d-bc5f-798dbe85c7ac",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Calcul retard & niveau de relance (Odoo)\n\nCalcule les jours de retard (`days_overdue`) depuis `invoice_date_due` et attribue l'action :\n\n* **Niveaux auto (`1` à `4`)** : `1-6j` (Niv. 1), `7-14j` (Niv. 2), `15-29j` (Niv. 3), `30-365j` (Niv. 4)\n* **Anti-doublon** : ignore si le niveau est déjà atteint (`<= last_reminder_level`)\n* **> 365 jours** : `MANUAL_RECOVERY` (sans relance auto)",
+        "height": 464,
+        "width": 304
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1136,
+        -832
+      ],
+      "id": "5e3b03ff-ff5f-46e3-9792-479db416e963",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## Récupération des infos contact (Odoo `res.partner`)\n\nInterroge la fiche client dans Odoo via `partner_id` pour enrichir les données de la facture avant l'envoi de la relance :\n\n* **Champs récupérés** : `email`, `phone`, `mobile`, `name`, `parent_id`, `user_id`\n* **Entrée** : `partner_id` (ID numérique extrait de `account.move`)\n* **Usage** : Fournit les coordonnées du client et le commercial assigné pour les notifications",
+        "height": 464,
+        "width": 304,
+        "color": "#7D3E8E"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        -832
+      ],
+      "id": "07514151-c0ee-4c63-813c-f51f2a5f8db6",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## Routage & envoi des e-mails par niveau de relance\n\nLe nœud **Switch** oriente chaque facture vers le modèle d'e-mail correspondant à son niveau de retard (`routing_action`) :\n\n* **Sortie `0` → `Email - LEVEL 0`** : Rappel préventif / niveau 0\n* **Sortie `1` → `Email - LEVEL 1`** : Rappel courtois (`1` à `6` jours de retard)\n* **Sortie `2` → `Email - LEVEL 2`** : Relance ferme (`7` à `14` jours de retard)\n* **Sortie `3` → `Email - LEVEL 3`** : Mise en demeure douce (`15` à `29` jours de retard)\n* **Sortie `4` → `Email - LEVEL 4`** : Escalade / alerte recouvrement (`≥ 30` jours de retard)",
+        "height": 736,
+        "width": 336,
+        "color": "#7D3E8E"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        16,
+        -864
+      ],
+      "id": "cd190aad-a666-4df8-bf39-f0e98dd1e02a",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n## Mise à jour du module Odoo (`soley-mada-remimber-extension`)\n\nAprès le calcul des retards, cette branche met à jour l'état de relance dans Odoo via l'API (`https://odoo.service261...`) :\n\n* **Condition (`If`)** : Vérifie si la facture nécessite une relance automatique (`should_send_reminder = true`).\n  * **Branche `true` → `HTTP Request1` & `HTTP Request2`** : Envoie les appels `POST` vers Odoo pour mettre à jour les champs personnalisés du module **`soley-mada-remimber-extension`** (ex. `soley_last_reminder_level`, date de dernière relance, historique/activité).\n  * **Branche `false` → `No Operation, do nothing`** : Ignore les factures non concernées (ex. retard `> 365` jours en recouvrement manuel).",
+        "height": 608,
+        "width": 768,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -416,
+        -64
+      ],
+      "id": "3392fee2-5d34-4e0c-9f92-75ca122a83e4",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "# Odoo — Relance automatique des factures impayées & suivi recouvrement\n\nAutomatisation quotidienne (tous les jours à **00:00**) de gestion des relances clients et de mise à jour du module Odoo **`soley-mada-remimber-extension`** :\n\n1. **Extraction Odoo (`account.move` & `res.partner`)** : Récupération des factures clients validées (`posted`), non réglées (`not_paid`) et des coordonnées du contact / commercial.\n2. **Calcul & qualification** : Calcul des jours de retard (`days_overdue`) et attribution du palier (`Niveau 1` à `Niveau 4`, ou `MANUAL_RECOVERY` si `> 365j`).\n3. **Notification par e-mail (SMTP OVH)** : Routage selon le niveau de retard et envoi des relances clients / alertes recouvrement.\n4. **Synchronisation Odoo (`HTTP Request`)** : Mise à jour des champs de suivi dans le module **`soley-mada-remimber-extension`** pour éviter tout doublon.",
+        "height": 192,
+        "width": 1280,
+        "color": "#7D3E8E"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1280,
+        -1072
+      ],
+      "id": "cbbee991-68cd-4a75-8a3b-95e2947f8016",
+      "name": "Sticky Note6"
     }
   ],
   "pinData": {
@@ -4099,17 +4223,6 @@
     ]
   },
   "connections": {
-    "When clicking ‘Execute workflow’": {
-      "main": [
-        [
-          {
-            "node": "Facture Impayé",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Facture Impayé": {
       "main": [
         [
@@ -4203,11 +4316,6 @@
         ]
       ]
     },
-    "HTTP Request": {
-      "main": [
-        []
-      ]
-    },
     "If": {
       "main": [
         [
@@ -4236,6 +4344,17 @@
           }
         ]
       ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Facture Impayé",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -4243,12 +4362,12 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "1aa4952d-cefa-41e9-98ee-263d7440d511",
+  "versionId": "9bd21659-990f-4160-9c0f-5cf4857b27c8",
   "meta": {
     "templateCredsSetupCompleted": true,
-    "instanceId": "1d666fc96051bb577e78f95ee47690ecf6ec591e5d162b542fbf0c16c94837fb"
+    "instanceId": "0b71118841d9010c8434199c88893f1508ab32997e5013f36a35a5f275148347"
   },
   "nodeGroups": [],
-  "id": "cmmFFIUQTCpLCBrk",
+  "id": "l1PV9e2YFYn9U4s1",
   "tags": []
 }
